@@ -60,6 +60,7 @@
     </style>
 </head>
 <body class="text-gray-900 select-none">
+<div id="classifyModal" class="hidden fixed inset-0 z-[70] bg-black/70 overflow-y-auto p-3 select-text"></div>
 <div id="startScreen" class="fixed inset-0 z-[60] overflow-y-auto select-text bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 text-white"><div class="max-w-5xl mx-auto p-5 sm:p-10 space-y-6">
 <div><span class="bg-emerald-500 text-slate-950 text-xs font-extrabold px-2 py-1 rounded uppercase tracking-wider">QA Training Simulator</span><h1 class="text-3xl sm:text-5xl font-extrabold mt-3">amaz<span class="text-amz-orange">bug</span> — Bug Treasure Hunt</h1><p class="text-slate-300 mt-2 text-sm max-w-2xl">Test a fully working Amazon-style store, find the defects hidden inside it, log them in your Defect Box and download your report. Every session seeds a fresh random set of bugs.</p></div>
 <div id="startPick" class="bg-white/10 rounded-2xl p-6 space-y-5 max-w-2xl"></div>
@@ -536,6 +537,8 @@
                 </div>
             </div>
 
+            <div id="classAcc" class="px-6 py-3 bg-indigo-50 border-b text-xs font-semibold text-indigo-900"></div>
+
             <!-- Severity & Priority Breakdown -->
             <div class="p-6 border-b grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div>
@@ -565,6 +568,7 @@
                                     <th class="p-3">Severity / Priority</th>
                                     <th class="p-3">Expected vs. Actual</th>
                                     <th class="p-3">Found At</th>
+                                    <th class="p-3">Your Classification</th>
                                 </tr>
                             </thead>
                             <tbody id="repFoundTableBody" class="divide-y"></tbody>
@@ -1028,6 +1032,7 @@
 
         // 5. CORE DISCOVERY MECHANIC (WITH DIFFICULTY SCALING)
         function triggerBug(bugId, domElement = null) {
+            if (sessionState.pendingBug) return;
             if (sessionState.isLocked) {
                 showToast('Session Locked', 'Time expired or report generated. Start a new session to continue.', 'warning');
                 return;
@@ -1074,7 +1079,11 @@
                 if (targetEl) targetEl.classList.add('bug-discovered-highlight');
             }
 
-            // First-time confirmed discovery!
+            openClassify(bug);
+        }
+
+        function logBug(bug, ans) {
+            const bugId = bug.id;
             const elapsed = sessionState.selectedDuration - sessionState.secondsRemaining;
             const mins = String(Math.floor(elapsed / 60)).padStart(2, '0');
             const secs = String(elapsed % 60).padStart(2, '0');
@@ -1083,7 +1092,8 @@
                 ...bug,
                 foundAt: new Date().toLocaleTimeString(),
                 elapsedFormatted: `${mins}:${secs}`,
-                status: 'Open'
+                status: 'Open',
+                answer: ans
             };
 
             sessionState.discoveredBugs.set(bugId, record);
@@ -1229,6 +1239,7 @@
                         <div><strong class="text-emerald-700">Expected:</strong> ${esc(b.expected)}</div>
                         <div><strong class="text-rose-700">Actual:</strong> ${esc(b.actual)}</div>
                     </div>
+                    ${clsLine(b)}
                     <div class="flex items-center justify-between pt-1 text-[11px] text-gray-500">
                         <span>Found at ${b.foundAt} (T+${b.elapsedFormatted})</span>
                         <button onclick="toggleBugStatus('${b.id}')" class="px-2 py-0.5 rounded font-bold border ${b.status === 'Verified' ? 'bg-emerald-100 text-emerald-800 border-emerald-300' : 'bg-amber-50 text-amber-800 border-amber-300'}">
@@ -1726,8 +1737,9 @@
                         <div><strong class="text-rose-700">Act:</strong> ${esc(b.actual)}</div>
                     </td>
                     <td class="p-3 text-gray-500">${b.foundAt}</td>
+                    <td class="p-3">${clsCell(b)}</td>
                 </tr>
-            `).join('') : `<tr><td colspan="6" class="p-4 text-center text-gray-400">No bugs were discovered during this session.</td></tr>`;
+            `).join('') : `<tr><td colspan="7" class="p-4 text-center text-gray-400">No bugs were discovered during this session.</td></tr>`;
 
             // Missed Bugs Table
             document.getElementById('repMissedCountTitle').textContent = missedList.length;
@@ -2545,8 +2557,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
 async function dl(blob,name){try{const dn=window.claude&&await window.claude.use('downloads');if(dn){await dn.save({filename:name,data:blob});return;}}catch(e){if(e&&e.code==='declined')return;}
  const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),3000);}
 function exportReportCSV(){const q=v=>'"'+String(v).replace(/"/g,'""')+'"';
- const rows=[['Status','Bug ID','Location','Category','Severity','Priority','Expected Behavior','Actual Behavior','Discovered At']];
- [...sessionState.discoveredBugs.values(),...sessionState.seededBugs.filter(b=>!sessionState.discoveredBugs.has(b.id))].forEach(b=>{const f=sessionState.discoveredBugs.get(b.id);rows.push([f?'FOUND':'MISSED',b.id,b.location,b.category,b.severity,b.priority,b.expected,b.actual,f?f.foundAt:'N/A']);});
+ const rows=[['Status','Bug ID','Location','Category','Severity','Priority','Expected Behavior','Actual Behavior','Discovered At','Your Type','Your Severity','Your Priority','Classification Score']];
+ [...sessionState.discoveredBugs.values(),...sessionState.seededBugs.filter(b=>!sessionState.discoveredBugs.has(b.id))].forEach(b=>{const f=sessionState.discoveredBugs.get(b.id);rows.push([f?'FOUND':'MISSED',b.id,b.location,b.category,b.severity,b.priority,b.expected,b.actual,f?f.foundAt:'N/A',f&&f.answer?f.answer.cat:'',f&&f.answer?f.answer.sev:'',f&&f.answer?f.answer.pri:'',f&&f.answer?f.answer.score+'/3':'']);});
  dl(new Blob(['\ufeff'+rows.map(r=>r.map(q).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}),'QA_Bug_Hunt_Report_'+Date.now()+'.csv');}
 function exportReportPDF(){const J=window.jspdf&&window.jspdf.jsPDF;if(!J){showToast('PDF unavailable','The PDF library did not load.','warning');return;}
  const A=s=>String(s).replace(/₹/g,'Rs.').replace(/[^\x20-\x7E]/g,''),d=new J({unit:'pt',format:'a4'}),W=d.internal.pageSize.getWidth(),H=d.internal.pageSize.getHeight(),M=40;let y=M;
@@ -2556,9 +2568,42 @@ function exportReportPDF(){const J=window.jspdf&&window.jspdf.jsPDF;if(!J){showT
  T(`Found ${found.length} / ${tot} (${tot?Math.round(found.length*100/tot):0}%)   Time taken: ${$('repTimeTaken').textContent}   Grade: ${$('repGrade').textContent}`,11,true);y+=4;
  T('Breakdown by severity',11,true);['Critical','High','Medium','Low'].forEach(s=>T(`${s}: ${found.filter(b=>b.severity===s).length} / ${sessionState.seededBugs.filter(b=>b.severity===s).length}`,10));y+=2;
  T('Breakdown by priority',11,true);['P1','P2','P3','P4'].forEach(p=>T(`${p}: ${found.filter(b=>b.priority===p).length} / ${sessionState.seededBugs.filter(b=>b.priority===p).length}`,10));y+=8;
- const sec=(title,list,col,isFound)=>{T(`${title} (${list.length})`,13,true,col);y+=2;if(!list.length)T('None.',10);list.forEach(b=>{T(`${b.id}  [${b.severity} / ${b.priority}]  ${b.category}  -  ${b.location}`,10,true);T('Expected: '+b.expected,9);T('Actual: '+b.actual,9);if(isFound)T('Found at '+b.foundAt,8,false,[110,110,110]);y+=5;});y+=6;};
+ const sec=(title,list,col,isFound)=>{T(`${title} (${list.length})`,13,true,col);y+=2;if(!list.length)T('None.',10);list.forEach(b=>{T(`${b.id}  [${b.severity} / ${b.priority}]  ${b.category}  -  ${b.location}`,10,true);T('Expected: '+b.expected,9);T('Actual: '+b.actual,9);if(isFound&&b.answer)T(`Your classification: ${b.answer.cat} / ${b.answer.sev} / ${b.answer.pri}  (${b.answer.score}/3 correct)`,9,false,[60,60,160]);if(isFound)T('Found at '+b.foundAt,8,false,[110,110,110]);y+=5;});y+=6;};
  sec('Discovered defects',found,[4,120,87],true);sec('Missed defects - learning review',missed,[190,18,60],false);
  dl(d.output('blob'),'QA_Bug_Hunt_Report_'+Date.now()+'.pdf');}
+</script>
+
+<script>
+/* ===== PHASE 7: classify-the-defect quiz (type / severity / priority) before a bug is logged ===== */
+const CLS={cat:['UI','Functional','Performance','Security'],sev:['Critical','High','Medium','Low'],pri:['P1','P2','P3','P4']},CLS_T={cat:'1. What type of defect is this?',sev:'2. What is the severity?',pri:'3. What is the priority?'},CLS_K={cat:'category',sev:'severity',pri:'priority'};
+let PICK={},CLS_RES=null;
+function openClassify(bug){sessionState.pendingBug=bug;PICK={};CLS_RES=null;drawClassify();$('classifyModal').classList.remove('hidden');}
+function closeClassify(){sessionState.pendingBug=null;CLS_RES=null;const m=$('classifyModal');if(m)m.classList.add('hidden');}
+function pickCls(k,v){if(CLS_RES)return;PICK[k]=v;drawClassify();}
+function submitClassify(){const b=sessionState.pendingBug;if(!b||CLS_RES||!PICK.cat||!PICK.sev||!PICK.pri)return;
+ const ok={cat:PICK.cat===b.category,sev:PICK.sev===b.severity,pri:PICK.pri===b.priority};
+ CLS_RES={...PICK,ok,score:+ok.cat+ +ok.sev+ +ok.pri};drawClassify();}
+function finishClassify(){const b=sessionState.pendingBug,r=CLS_RES;closeClassify();if(b)logBug(b,r);}
+function drawClassify(){const b=sessionState.pendingBug,m=$('classifyModal');if(!b)return;
+ const grp=k=>`<div><div class="text-xs font-bold text-gray-700 mb-1.5">${CLS_T[k]}</div><div class="grid grid-cols-2 sm:grid-cols-4 gap-2">${CLS[k].map(v=>{
+  const sel=PICK[k]===v,right=b[CLS_K[k]]===v;let c='border-gray-300 hover:bg-amber-50 text-gray-800';
+  if(CLS_RES){c=right?'border-emerald-500 bg-emerald-50 text-emerald-800 font-bold':(sel?'border-rose-500 bg-rose-50 text-rose-800 font-bold':'border-gray-200 text-gray-400');}else if(sel)c='border-amber-500 bg-amber-100 text-gray-900 font-bold ring-2 ring-amber-300';
+  return `<button ${CLS_RES?'disabled':''} onclick="pickCls('${k}','${v}')" class="border rounded-lg py-2 text-sm transition ${c}">${v}${CLS_RES&&right?' ✔':''}${CLS_RES&&sel&&!right?' ✖':''}</button>`}).join('')}</div></div>`;
+ const all=PICK.cat&&PICK.sev&&PICK.pri;
+ const foot=CLS_RES?`<div class="rounded-xl p-3 text-sm ${CLS_RES.score===3?'bg-emerald-50 text-emerald-900 border border-emerald-200':'bg-amber-50 text-amber-900 border border-amber-200'}"><b>${CLS_RES.score===3?'🎉 Perfect! All 3 correct.':CLS_RES.score+' of 3 correct.'}</b>${CLS_RES.score===3?'':`<div class="mt-1 text-xs">Correct answer: <b>${esc(b.category)}</b> defect, <b>${esc(b.severity)}</b> severity, <b>${esc(b.priority)}</b> priority.</div>`}<div class="text-xs mt-1">The defect is added to your Defect Box either way.</div></div><button onclick="finishClassify()" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm py-2.5 rounded-lg">Add to Defect Box</button>`
+ :`<button onclick="submitClassify()" ${all?'':'disabled'} class="w-full font-bold text-sm py-2.5 rounded-lg ${all?'bg-amz-yellow hover:bg-amber-400 text-gray-900':'bg-gray-200 text-gray-400 cursor-not-allowed'}">${all?'Submit classification':'Answer all 3 questions to continue'}</button>`;
+ m.innerHTML=`<div class="max-w-xl mx-auto my-4 bg-white rounded-2xl shadow-2xl overflow-hidden text-gray-900"><div class="bg-slate-900 text-white px-5 py-3 flex items-center gap-2"><span class="text-xl">🐞</span><div><div class="font-extrabold">Possible defect spotted!</div><div class="text-[11px] text-slate-400">Classify it like a real QA tester</div></div></div><div class="p-5 space-y-4"><div class="bg-gray-50 border rounded-xl p-3 text-xs space-y-1"><div><b>Where:</b> ${esc(b.location)}</div><div><b class="text-emerald-700">Expected:</b> ${esc(b.expected)}</div><div><b class="text-rose-700">Actual:</b> ${esc(b.actual)}</div></div>${grp('cat')}${grp('sev')}${grp('pri')}${foot}</div></div>`;}
+function clsLine(b){const a=b.answer;if(!a)return '<div class="text-[11px] text-gray-500">Classification: not answered</div>';
+ const f=(k,l,c)=>`<span class="${a.ok[k]?'text-emerald-700':'text-rose-700'}">${l}: ${esc(a[k])} ${a.ok[k]?'✔':'✖ (correct: '+esc(c)+')'}</span>`;
+ return `<div class="text-[11px] bg-indigo-50 border border-indigo-100 rounded p-2 space-y-0.5"><div class="font-bold text-indigo-900">Your classification — ${a.score}/3 correct</div>${f('cat','Type',b.category)}<br>${f('sev','Severity',b.severity)}<br>${f('pri','Priority',b.priority)}</div>`;}
+function clsCell(b){const a=b.answer;if(!a)return '<span class="text-gray-400">Not answered</span>';
+ const f=(k,c)=>`<span class="${a.ok[k]?'text-emerald-700':'text-rose-700'}">${esc(a[k])}${a.ok[k]?'':' → '+esc(c)}</span>`;return `<div class="font-bold">${a.score}/3</div><div>${f('cat',b.category)} / ${f('sev',b.severity)} / ${f('pri',b.priority)}</div>`;}
+// end of session while the quiz is open: log the bug unanswered so nothing is lost
+const _er7=endSessionAndGenerateReport;endSessionAndGenerateReport=function(r){const b=sessionState.pendingBug;if(b){closeClassify();logBug(b,null);}
+ _er7(r);const L=[...sessionState.discoveredBugs.values()].filter(x=>x.answer),ok=L.reduce((s,x)=>s+x.answer.score,0);
+ $('classAcc').textContent=L.length?`Classification accuracy: ${ok} of ${L.length*3} answers correct (${Math.round(ok*100/(L.length*3))}%) across ${L.length} classified defect${L.length>1?'s':''}.`:'No defects were classified in this session.';};
+const _i7=initSimulator;initSimulator=function(){closeClassify();_i7();};
+const _ss7=showStart;showStart=function(){closeClassify();_ss7();};
 </script>
 
 </body>
